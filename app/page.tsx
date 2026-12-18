@@ -45,7 +45,8 @@ import {
   BarChart3,
   Filter,
   Download,
-  Table
+  Table,
+  Archive
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import {
@@ -68,11 +69,16 @@ import F4ExportBar from "@/components/F4ExportBar";
 import DatabaseCloudGuide from "@/components/DatabaseCloudGuide";
 import SibiGuideTab, { SibiQuickPicker } from "@/components/SibiGuideTab";
 import AutoFillGradesPanel from "@/components/AutoFillGradesPanel";
+import BackupRestoreTab, {
+  BackupArchiveItem,
+  BackupPayloadData,
+  RestoreModuleSelection
+} from "@/components/BackupRestoreTab";
 import { exportActiveMenuAsF4 } from "@/lib/f4-document";
 
 export default function SadarDashboard() {
   // Navigation Tabs State
-  const [activeTab, setActiveTab] = useState<"overview" | "students" | "rpp" | "inventory" | "schedule" | "rombel" | "attendance" | "grades" | "infographics" | "materi" | "slides" | "lkpd" | "soal" | "sibi" | "database">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "students" | "rpp" | "inventory" | "schedule" | "rombel" | "attendance" | "grades" | "infographics" | "materi" | "slides" | "lkpd" | "soal" | "sibi" | "database" | "backup">("overview");
 
   // Core Data States
   const [students, setStudents] = useState<Student[]>([]);
@@ -121,6 +127,11 @@ export default function SadarDashboard() {
   const [headmasterNip, setHeadmasterNip] = useState<string>("19740523 200212 1 002");
   const [teacherName, setTeacherName] = useState<string>("Sadar Rafsanjani, S.Pd");
   const [teacherNip, setTeacherNip] = useState<string>("19910314 201801 1 004");
+
+  // Academic Year, Semester & Backup Archive States
+  const [activeAcademicYear, setActiveAcademicYear] = useState<string>("2026/2027");
+  const [activeSemester, setActiveSemester] = useState<"1" | "2">("1");
+  const [backupArchives, setBackupArchives] = useState<BackupArchiveItem[]>([]);
 
   // Selected details or Form States
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -684,6 +695,18 @@ export default function SadarDashboard() {
         if (storedTeacherName) setTeacherName(storedTeacherName);
         if (storedTeacherNip) setTeacherNip(storedTeacherNip);
 
+        const storedAcademicYear = localStorage.getItem("sadar_academic_year");
+        const storedSemester = localStorage.getItem("sadar_semester");
+        const loadedArchives = safeParse<BackupArchiveItem[]>(
+          localStorage.getItem("sadar_backup_archives"),
+          []
+        );
+        if (storedAcademicYear) setActiveAcademicYear(storedAcademicYear);
+        if (storedSemester === "1" || storedSemester === "2") {
+          setActiveSemester(storedSemester);
+        }
+        setBackupArchives(loadedArchives);
+
         // Check Supabase Absensi2027 connection on startup
         void checkSupabaseConnection();
       }
@@ -714,7 +737,10 @@ export default function SadarDashboard() {
         { key: "sadar_headmaster_nip", value: headmasterNip, updated_at: new Date().toISOString() },
         { key: "sadar_teacher_name", value: teacherName, updated_at: new Date().toISOString() },
         { key: "sadar_teacher_nip", value: teacherNip, updated_at: new Date().toISOString() },
-        { key: "sadar_admin_password", value: adminPassword, updated_at: new Date().toISOString() }
+        { key: "sadar_admin_password", value: adminPassword, updated_at: new Date().toISOString() },
+        { key: "sadar_academic_year", value: activeAcademicYear, updated_at: new Date().toISOString() },
+        { key: "sadar_semester", value: activeSemester, updated_at: new Date().toISOString() },
+        { key: "sadar_backup_archives", value: backupArchives, updated_at: new Date().toISOString() }
       ];
 
       const res = await fetch("/api/db", {
@@ -831,6 +857,18 @@ export default function SadarDashboard() {
         setAdminPassword(remoteData["sadar_admin_password"]);
         localStorage.setItem("sadar_admin_password", remoteData["sadar_admin_password"]);
       }
+      if (remoteData["sadar_academic_year"] !== undefined) {
+        setActiveAcademicYear(remoteData["sadar_academic_year"]);
+        localStorage.setItem("sadar_academic_year", remoteData["sadar_academic_year"]);
+      }
+      if (remoteData["sadar_semester"] === "1" || remoteData["sadar_semester"] === "2") {
+        setActiveSemester(remoteData["sadar_semester"]);
+        localStorage.setItem("sadar_semester", remoteData["sadar_semester"]);
+      }
+      if (Array.isArray(remoteData["sadar_backup_archives"])) {
+        setBackupArchives(remoteData["sadar_backup_archives"]);
+        localStorage.setItem("sadar_backup_archives", JSON.stringify(remoteData["sadar_backup_archives"]));
+      }
 
       setDbStatus("connected");
       setDbLastSync(new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
@@ -876,6 +914,200 @@ export default function SadarDashboard() {
     setSchedule(updatedList);
     localStorage.setItem("sadar_schedule", JSON.stringify(updatedList));
     syncToSupabase("sadar_schedule", updatedList);
+  };
+
+  const handleChangeAcademicYear = (year: string) => {
+    setActiveAcademicYear(year);
+    localStorage.setItem("sadar_academic_year", year);
+    void syncToSupabase("sadar_academic_year", year);
+  };
+
+  const handleChangeSemester = (sem: "1" | "2") => {
+    setActiveSemester(sem);
+    localStorage.setItem("sadar_semester", sem);
+    void syncToSupabase("sadar_semester", sem);
+  };
+
+  const getCurrentBackupPayload = (): BackupPayloadData => ({
+    sadar_students: students,
+    sadar_custom_rombels: customRombels,
+    sadar_attendance: attendanceRecords,
+    sadar_student_grades: studentGrades,
+    sadar_saved_plans: savedPlans,
+    sadar_inventory: inventory,
+    sadar_schedule: schedule,
+    sadar_tp1_desc: tp1Desc,
+    sadar_tp2_desc: tp2Desc,
+    sadar_tp3_desc: tp3Desc,
+    sadar_tp4_desc: tp4Desc,
+    sadar_school_name: schoolName,
+    sadar_school_address: schoolAddress,
+    sadar_headmaster_name: headmasterName,
+    sadar_headmaster_nip: headmasterNip,
+    sadar_teacher_name: teacherName,
+    sadar_teacher_nip: teacherNip,
+  });
+
+  const handleCreateBackupArchive = async (
+    tahunAjaran: string,
+    semester: "1" | "2",
+    label: string
+  ) => {
+    const newArchive: BackupArchiveItem = {
+      id: `bkp-${Date.now()}`,
+      tahunAjaran,
+      semester,
+      label,
+      createdAt: new Date().toISOString(),
+      createdBy: teacherName || "Administrator PJOK",
+      stats: {
+        students: students.length,
+        rombels: customRombels.length,
+        attendance: attendanceRecords.length,
+        grades: Object.keys(studentGrades).length,
+        plans: savedPlans.length,
+        inventory: inventory.length,
+        schedule: schedule.length,
+      },
+      data: getCurrentBackupPayload(),
+    };
+    const updated = [newArchive, ...backupArchives];
+    setBackupArchives(updated);
+    localStorage.setItem("sadar_backup_archives", JSON.stringify(updated));
+    await syncToSupabase("sadar_backup_archives", updated);
+  };
+
+  const handleDeleteBackupArchive = async (id: string) => {
+    const updated = backupArchives.filter((item) => item.id !== id);
+    setBackupArchives(updated);
+    localStorage.setItem("sadar_backup_archives", JSON.stringify(updated));
+    await syncToSupabase("sadar_backup_archives", updated);
+  };
+
+  const handleRestoreBackupPayload = async (
+    payload: BackupPayloadData,
+    modules: RestoreModuleSelection,
+    meta: { tahunAjaran: string; semester: "1" | "2"; label: string }
+  ) => {
+    const nowIso = new Date().toISOString();
+    const batchData: { key: string; value: any; updated_at: string }[] = [];
+
+    if (modules.studentsAndRombel) {
+      setStudents(payload.sadar_students);
+      setCustomRombels(payload.sadar_custom_rombels);
+      if (payload.sadar_students.length > 0) {
+        setSelectedStudent(payload.sadar_students[0]);
+      }
+      localStorage.setItem("sadar_students", JSON.stringify(payload.sadar_students));
+      localStorage.setItem("sadar_custom_rombels", JSON.stringify(payload.sadar_custom_rombels));
+      batchData.push(
+        { key: "sadar_students", value: payload.sadar_students, updated_at: nowIso },
+        { key: "sadar_custom_rombels", value: payload.sadar_custom_rombels, updated_at: nowIso }
+      );
+    }
+
+    if (modules.attendance) {
+      setAttendanceRecords(payload.sadar_attendance);
+      localStorage.setItem("sadar_attendance", JSON.stringify(payload.sadar_attendance));
+      batchData.push({ key: "sadar_attendance", value: payload.sadar_attendance, updated_at: nowIso });
+    }
+
+    if (modules.gradesAndTp) {
+      setStudentGrades(payload.sadar_student_grades);
+      setTp1Desc(payload.sadar_tp1_desc);
+      setTp2Desc(payload.sadar_tp2_desc);
+      setTp3Desc(payload.sadar_tp3_desc);
+      setTp4Desc(payload.sadar_tp4_desc);
+      localStorage.setItem("sadar_student_grades", JSON.stringify(payload.sadar_student_grades));
+      localStorage.setItem("sadar_tp1_desc", payload.sadar_tp1_desc);
+      localStorage.setItem("sadar_tp2_desc", payload.sadar_tp2_desc);
+      localStorage.setItem("sadar_tp3_desc", payload.sadar_tp3_desc);
+      localStorage.setItem("sadar_tp4_desc", payload.sadar_tp4_desc);
+      batchData.push(
+        { key: "sadar_student_grades", value: payload.sadar_student_grades, updated_at: nowIso },
+        { key: "sadar_tp1_desc", value: payload.sadar_tp1_desc, updated_at: nowIso },
+        { key: "sadar_tp2_desc", value: payload.sadar_tp2_desc, updated_at: nowIso },
+        { key: "sadar_tp3_desc", value: payload.sadar_tp3_desc, updated_at: nowIso },
+        { key: "sadar_tp4_desc", value: payload.sadar_tp4_desc, updated_at: nowIso }
+      );
+    }
+
+    if (modules.plans) {
+      setSavedPlans(payload.sadar_saved_plans);
+      if (payload.sadar_saved_plans.length > 0) {
+        setCurrentRpp(payload.sadar_saved_plans[0].content);
+        setSelectedSavedPlan(payload.sadar_saved_plans[0]);
+      }
+      localStorage.setItem("sadar_saved_plans", JSON.stringify(payload.sadar_saved_plans));
+      batchData.push({ key: "sadar_saved_plans", value: payload.sadar_saved_plans, updated_at: nowIso });
+    }
+
+    if (modules.inventoryAndSchedule) {
+      setInventory(payload.sadar_inventory);
+      setSchedule(payload.sadar_schedule);
+      localStorage.setItem("sadar_inventory", JSON.stringify(payload.sadar_inventory));
+      localStorage.setItem("sadar_schedule", JSON.stringify(payload.sadar_schedule));
+      batchData.push(
+        { key: "sadar_inventory", value: payload.sadar_inventory, updated_at: nowIso },
+        { key: "sadar_schedule", value: payload.sadar_schedule, updated_at: nowIso }
+      );
+    }
+
+    if (modules.schoolIdentity) {
+      setSchoolName(payload.sadar_school_name);
+      setSchoolAddress(payload.sadar_school_address);
+      setHeadmasterName(payload.sadar_headmaster_name);
+      setHeadmasterNip(payload.sadar_headmaster_nip);
+      setTeacherName(payload.sadar_teacher_name);
+      setTeacherNip(payload.sadar_teacher_nip);
+      localStorage.setItem("sadar_school_name", payload.sadar_school_name);
+      localStorage.setItem("sadar_school_address", payload.sadar_school_address);
+      localStorage.setItem("sadar_headmaster_name", payload.sadar_headmaster_name);
+      localStorage.setItem("sadar_headmaster_nip", payload.sadar_headmaster_nip);
+      localStorage.setItem("sadar_teacher_name", payload.sadar_teacher_name);
+      localStorage.setItem("sadar_teacher_nip", payload.sadar_teacher_nip);
+      batchData.push(
+        { key: "sadar_school_name", value: payload.sadar_school_name, updated_at: nowIso },
+        { key: "sadar_school_address", value: payload.sadar_school_address, updated_at: nowIso },
+        { key: "sadar_headmaster_name", value: payload.sadar_headmaster_name, updated_at: nowIso },
+        { key: "sadar_headmaster_nip", value: payload.sadar_headmaster_nip, updated_at: nowIso },
+        { key: "sadar_teacher_name", value: payload.sadar_teacher_name, updated_at: nowIso },
+        { key: "sadar_teacher_nip", value: payload.sadar_teacher_nip, updated_at: nowIso }
+      );
+    }
+
+    setActiveAcademicYear(meta.tahunAjaran);
+    setActiveSemester(meta.semester);
+    localStorage.setItem("sadar_academic_year", meta.tahunAjaran);
+    localStorage.setItem("sadar_semester", meta.semester);
+    batchData.push(
+      { key: "sadar_academic_year", value: meta.tahunAjaran, updated_at: nowIso },
+      { key: "sadar_semester", value: meta.semester, updated_at: nowIso }
+    );
+
+    if (batchData.length > 0) {
+      try {
+        const res = await fetch("/api/db", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ batch: batchData }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.storageMode) setDbStorageMode(data.storageMode);
+          setDbStatus("connected");
+          setDbLastSync(
+            new Date().toLocaleTimeString("id-ID", {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })
+          );
+        }
+      } catch {
+        // local state & localStorage are already restored cleanly
+      }
+    }
   };
 
   const savePlansList = (updatedList: SavedModulAjar[]) => {
@@ -5542,6 +5774,19 @@ export default function SadarDashboard() {
           </button>
 
           <button
+            id="nav-btn-backup"
+            onClick={() => setActiveTab("backup")}
+            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+              activeTab === "backup"
+                ? "bg-emerald-600 text-white shadow-md shadow-emerald-950/20 font-semibold"
+                : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+            }`}
+          >
+            <Archive className="h-4.5 w-4.5 text-emerald-500 opacity-85" />
+            <span>Backup & Restore Data</span>
+          </button>
+
+          <button
             id="nav-btn-database"
             onClick={() => setActiveTab("database")}
             className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
@@ -5592,6 +5837,7 @@ export default function SadarDashboard() {
               {activeTab === "lkpd" && "Penyusunan Lembar Kerja Siswa (LKPD) AI"}
               {activeTab === "soal" && "Generator Soal Praktik & Kisi-Kisi Asesmen Sumatif AI"}
               {activeTab === "sibi" && "Buku Panduan Guru PJOK Resmi SIBI (Kemendikbudristek)"}
+              {activeTab === "backup" && "Backup & Restore Data per Tahun Ajaran & Semester"}
               {activeTab === "database" && "Koneksi Database Cloud (Supabase - Absensi2027)"}
             </span>
           </div>
@@ -5670,6 +5916,8 @@ export default function SadarDashboard() {
                 ? "Inventaris Sarana & Alat Olahraga"
                 : activeTab === "schedule"
                 ? "Agenda & Jadwal Mengajar PJOK"
+                : activeTab === "backup"
+                ? `Arsip Backup & Restore Data (TA ${activeAcademicYear} - Sem ${activeSemester === "1" ? "1 Ganjil" : "2 Genap"})`
                 : "Laporan Status Database Cloud"
             }
             defaultOrientation={
@@ -5678,6 +5926,7 @@ export default function SadarDashboard() {
               activeTab === "soal" ||
               activeTab === "sibi" ||
               activeTab === "slides" ||
+              activeTab === "backup" ||
               (activeTab === "attendance" && attendanceSubTab !== "daily")
                 ? "landscape"
                 : "portrait"
@@ -5742,6 +5991,9 @@ export default function SadarDashboard() {
                   tp2Desc,
                   tp3Desc,
                   tp4Desc,
+                  backupArchives,
+                  activeAcademicYear,
+                  activeSemester,
                 },
                 format,
                 orientation
@@ -12595,6 +12847,41 @@ create policy "Allow public delete access" on public.sadar_app_data for delete u
               </motion.div>
             )}
 
+            {activeTab === "backup" && (
+              <motion.div
+                key="tab-backup"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -15 }}
+                transition={{ duration: 0.2 }}
+              >
+                <BackupRestoreTab
+                  activeAcademicYear={activeAcademicYear}
+                  onChangeAcademicYear={handleChangeAcademicYear}
+                  activeSemester={activeSemester}
+                  onChangeSemester={handleChangeSemester}
+                  backupArchives={backupArchives}
+                  onCreateBackupArchive={handleCreateBackupArchive}
+                  onRestoreBackup={handleRestoreBackupPayload}
+                  onDeleteBackupArchive={handleDeleteBackupArchive}
+                  liveStats={{
+                    students: students.length,
+                    rombels: customRombels.length,
+                    attendance: attendanceRecords.length,
+                    grades: Object.keys(studentGrades).length,
+                    plans: savedPlans.length,
+                    inventory: inventory.length,
+                    schedule: schedule.length,
+                  }}
+                  currentPayload={getCurrentBackupPayload()}
+                  teacherName={teacherName}
+                  schoolName={schoolName}
+                  dbStatus={dbStatus}
+                  dbStorageMode={dbStorageMode}
+                />
+              </motion.div>
+            )}
+
           </AnimatePresence>
 
           <div className="mt-8">
@@ -12636,6 +12923,8 @@ create policy "Allow public delete access" on public.sadar_app_data for delete u
                   ? "Inventaris Sarana & Alat Olahraga"
                   : activeTab === "schedule"
                   ? "Agenda & Jadwal Mengajar PJOK"
+                  : activeTab === "backup"
+                  ? `Arsip Backup & Restore Data (TA ${activeAcademicYear} - Sem ${activeSemester === "1" ? "1 Ganjil" : "2 Genap"})`
                   : "Laporan Status Database Cloud"
               }
               defaultOrientation={
@@ -12644,6 +12933,7 @@ create policy "Allow public delete access" on public.sadar_app_data for delete u
                 activeTab === "soal" ||
                 activeTab === "sibi" ||
                 activeTab === "slides" ||
+                activeTab === "backup" ||
                 (activeTab === "attendance" && attendanceSubTab !== "daily")
                   ? "landscape"
                   : "portrait"
@@ -12708,6 +12998,9 @@ create policy "Allow public delete access" on public.sadar_app_data for delete u
                     tp2Desc,
                     tp3Desc,
                     tp4Desc,
+                    backupArchives,
+                    activeAcademicYear,
+                    activeSemester,
                   },
                   format,
                   orientation

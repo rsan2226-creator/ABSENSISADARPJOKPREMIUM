@@ -412,6 +412,25 @@ export interface BuildMenuF4Context {
   tp2Desc: string;
   tp3Desc: string;
   tp4Desc: string;
+  backupArchives?: Array<{
+    id: string;
+    tahunAjaran: string;
+    semester: "1" | "2";
+    label: string;
+    createdAt: string;
+    createdBy: string;
+    stats: {
+      students: number;
+      rombels: number;
+      attendance: number;
+      grades: number;
+      plans: number;
+      inventory: number;
+      schedule: number;
+    };
+  }>;
+  activeAcademicYear?: string;
+  activeSemester?: "1" | "2";
 }
 
 const MONTH_NAMES = [
@@ -1961,6 +1980,123 @@ export function exportActiveMenuAsF4(
       orientation: overrideOrientation || "landscape",
       format,
       filenameBase: `Silabus_Buku_Panduan_PJOK_SIBI_Kelas_${book.grade}`,
+      schoolInfo,
+    });
+    return;
+  }
+
+  // 13c. BACKUP & RESTORE DATA PER TAHUN AJARAN & SEMESTER
+  if (activeTab === "backup") {
+    const activeYear = ctx.activeAcademicYear || "2026/2027";
+    const activeSem = ctx.activeSemester === "2" ? "Semester 2 (Genap)" : "Semester 1 (Ganjil)";
+    const archives = [...(ctx.backupArchives || [])].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    const archiveRows =
+      archives.length > 0
+        ? archives
+            .map(
+              (item, idx) => `
+      <tr>
+        <td style="text-align:center;">${idx + 1}</td>
+        <td><strong>TA ${item.tahunAjaran}</strong><br/><span style="font-size:8.5pt;">${item.semester === "1" ? "Semester 1 (Ganjil)" : "Semester 2 (Genap)"}</span></td>
+        <td>${item.label}</td>
+        <td style="text-align:center;">${item.stats.students}</td>
+        <td style="text-align:center;">${item.stats.rombels}</td>
+        <td style="text-align:center;">${item.stats.attendance}</td>
+        <td style="text-align:center;">${item.stats.grades}</td>
+        <td style="text-align:center;">${item.stats.plans}</td>
+        <td style="text-align:center;">${item.stats.inventory}</td>
+        <td>${new Date(item.createdAt).toLocaleString("id-ID")}</td>
+      </tr>
+    `
+            )
+            .join("")
+        : `
+      <tr>
+        <td colspan="10" style="text-align:center;color:#64748b;padding:12pt;">Belum ada arsip backup tersimpan pada sesi ini.</td>
+      </tr>
+    `;
+
+    const backupBodyHtml = `
+      <div class="section-heading">I. RINGKASAN DATA AKTIF YANG SIAP DICADANGKAN</div>
+      <table class="f4-table">
+        <thead>
+          <tr>
+            <th style="width:7%;">No</th>
+            <th style="width:35%;">Modul Data Aplikasi SADAR PJOK</th>
+            <th style="width:23%;">Jumlah Data Aktif</th>
+            <th style="width:35%;">Keterangan Penyimpanan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="text-align:center;">1</td>
+            <td>Data Siswa & Rombel</td>
+            <td style="text-align:center;"><strong>${ctx.students.length} siswa / ${ctx.customRombels.length} kelas</strong></td>
+            <td>Biodata siswa, pengukuran BMI, kebugaran, dan rombel</td>
+          </tr>
+          <tr>
+            <td style="text-align:center;">2</td>
+            <td>Riwayat Absensi & Kehadiran</td>
+            <td style="text-align:center;"><strong>${ctx.attendanceRecords.length} sesi</strong></td>
+            <td>Rekap absensi harian, mingguan, bulanan, &amp; semester</td>
+          </tr>
+          <tr>
+            <td style="text-align:center;">3</td>
+            <td>Rekap Nilai &amp; Deskripsi TP 1-4</td>
+            <td style="text-align:center;"><strong>${Object.keys(ctx.studentGrades).length} siswa</strong></td>
+            <td>Nilai TP 1–4, STS, PAS (Tulisan/Praktik), &amp; catatan</td>
+          </tr>
+          <tr>
+            <td style="text-align:center;">4</td>
+            <td>Modul Ajar (RPP) Kurikulum Merdeka</td>
+            <td style="text-align:center;"><strong>${ctx.savedPlans.length} modul</strong></td>
+            <td>Perangkat pembelajaran PJOK standar SIBI tersimpan</td>
+          </tr>
+          <tr>
+            <td style="text-align:center;">5</td>
+            <td>Inventaris Alat &amp; Jadwal Mengajar</td>
+            <td style="text-align:center;"><strong>${ctx.inventory.length} alat / ${ctx.schedule.length} jadwal</strong></td>
+            <td>Sarana prasarana olahraga &amp; agenda mingguan guru</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="section-heading">II. DAFTAR ARSIP BACKUP PER TAHUN AJARAN &amp; SEMESTER</div>
+      <table class="f4-table">
+        <thead>
+          <tr>
+            <th style="width:5%;">No</th>
+            <th style="width:16%;">Tahun Ajaran &amp; Semester</th>
+            <th style="width:24%;">Keterangan / Label Backup</th>
+            <th style="width:6%;">Siswa</th>
+            <th style="width:7%;">Rombel</th>
+            <th style="width:7%;">Absensi</th>
+            <th style="width:6%;">Nilai</th>
+            <th style="width:6%;">Modul</th>
+            <th style="width:6%;">Alat</th>
+            <th style="width:17%;">Waktu Simpan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${archiveRows}
+        </tbody>
+      </table>
+    `;
+
+    exportF4Document({
+      title: "LAPORAN ARSIP BACKUP & RESTORE DATA PJOK PER TAHUN AJARAN DAN SEMESTER",
+      subtitle: `Periode Akademik Aktif: Tahun Ajaran ${activeYear} — ${activeSem}`,
+      metaRows: [
+        ["Tahun Ajaran Aktif", `TA ${activeYear}`, "Semester Aktif", activeSem],
+        ["Total Arsip Tersimpan", `${archives.length} arsip`, "Guru Pengampu", ctx.schoolInfo.teacherName],
+      ],
+      bodyHtml: backupBodyHtml,
+      orientation: overrideOrientation || "landscape",
+      format,
+      filenameBase: `Laporan_Arsip_Backup_Data_TA_${activeYear.replace(/[^a-zA-Z0-9]+/g, "-")}_Sem_${ctx.activeSemester || "1"}`,
       schoolInfo,
     });
     return;
